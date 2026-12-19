@@ -1,23 +1,24 @@
 # Law Lens
 
-**Law Lens** is a case-reading desk for small criminal litigation chambers (1–15 advocates), focused on **bail applications** at launch. The advocate still files; Law Lens does the reading, the conflict check, and the cited first draft.
+**Law Lens** is a citation-grounded case-reading desk for small criminal litigation chambers (1–15 advocates). The advocate still files; Law Lens does the reading, conflict check, factor checklist, and cited first draft.
 
 ## Core Features
 
-1. **Matter Vault** — Each client file is isolated inside its own matter with strict access control (signing advocates see all matters; juniors see only assigned matters) and a chronological audit log.
+1. **Matter Vault** — Each client file is isolated inside its own matter with strict role-based access (signing advocates see all matters; juniors see only assigned matters) and a chronological audit log.
 2. **Cited Fact Record** — PDF uploads (including scanned documents when Gemini OCR is configured) are chunked into passages. Extracted facts are kept only when their verbatim quote appears inside that passage. Clicking any fact opens the slide-over source inspector with the exact quote highlighted and an authenticated PDF viewer.
-3. **Bail Readiness Gate** — Before any bail worksheet opens, required fields (court, FIR number, sections, accused, custody status, previous bail) and recommended fields are marked `found`, `blank`, or `missing` with passage links. Contradictions (such as conflicting arrest dates) are surfaced side by side with both quotes.
-4. **Event Possibilities** — Case papers are sequenced into chains of time, person, action, place, and source quote. Conflicting documents preserve **separate parallel chains**, unknown steps remain `unknown`, and the score explicitly reflects *how much of the chain is quoted*.
-5. **Bail Worksheet & Export** — Server-locked until the Readiness Gate has run (`HTTP 409`). Sentences are labeled `Fact`, `Standard wording`, or `Missing`, and advocates can accept or edit each line. Exporting **DOCX** or **PDF** (with `[n]` citations, short source list, and signing advocate approval stamp) is server-locked until approved by a signing advocate.
-6. **Matter Question Box & Law Library** — Answers quote only the active matter's files or state that the file does not contain the answer. Statutory references appear only from texts imported by the chamber, with section numbers and validated `http:`/`https:` source links.
-7. **Chamber Controls** — Invite juniors by email with one-time invite tokens (seat-capped), assign matters, enforce open-matter caps, and record every action in the chamber audit trail.
+3. **Multi-Filing Readiness Gate** — Check required and recommended fields plus cross-document contradictions before drafting any of five filing types: **Bail Application**, **Anticipatory Bail**, **Legal Notice**, **Affidavit**, and **Criminal Appeal**.
+4. **File-Grounded Bail Factor Check** — Reviews custody/arrest consistency, prior bail history, antecedents, recovery notes, core identifiers, and matching statute references strictly from the active matter's papers (with an explicit disclaimer that it never predicts court outcomes).
+5. **Event Possibilities** — Case papers are sequenced into chains of time, person, action, place, and source quote. Conflicting documents preserve **separate parallel chains**, unknown steps remain `unknown`, and the score explicitly reflects *how much of the chain is quoted*.
+6. **Filing Worksheet & Export** — Server-locked until the Readiness Gate runs (`HTTP 409`). Sentences are labeled `Fact`, `Standard wording`, or `Missing`, and advocates can accept or edit each line. Exporting **DOCX** or **PDF** (with `[n]` citations, source list, and signing advocate approval stamp) is server-locked until approved by a signing advocate.
+7. **Matter Question Box & Statute Library** — Pre-loaded with 18 reference summaries (**Constitution**, **CrPC**, **BNSS**, **IPC**, and **BNS**) linking to official public India Code pages, plus chamber-imported statutory excerpts. Searchable by act, section, or keyword, with one-click default loading for signing advocates.
+8. **Chamber Controls** — Invite juniors by email with one-time invite tokens (seat-capped), assign matters, enforce open-matter caps, and record every action in the chamber audit trail.
 
 ## Tech Stack
 
 - **Runtime**: Node.js 22+, TypeScript, Express 5
 - **Document Processing & Exports**: `unpdf`, `docx`, `pdfkit`
 - **Optional AI (server-side only)**: `@google/genai` (Interactions API via `GEMINI_API_KEY`)
-- **Frontend**: Vanilla ES modules/scripts, HTML5, CSS (no build step required)
+- **Frontend**: Vanilla JavaScript, HTML5, CSS (no build step required)
 
 ## Configuration
 
@@ -31,7 +32,7 @@ GEMINI_EMBED_MODEL=
 SESSION_SECRET=
 ```
 
-Without `GEMINI_API_KEY`, Law Lens runs deterministically using its built-in PDF parser, quote-verified fact extractor, rule-based conflict detector, event-chain builder, verified-fact bail worksheet generator, BM25 matter Q&A, and DOCX/PDF exporters.
+Without `GEMINI_API_KEY`, Law Lens runs deterministically using its built-in PDF parser, quote-verified fact extractor, rule-based conflict detector, event-chain builder, bail factor checklist, multi-filing worksheet generator, BM25 matter Q&A, and DOCX/PDF exporters.
 
 ## Running Locally
 

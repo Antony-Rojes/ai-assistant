@@ -1,4 +1,5 @@
 import * as config from "./config.ts";
+import { resolveFilingType, type DraftType } from "./filingTypes.ts";
 import * as geminiClient from "./geminiClient.ts";
 import { CONTRADICTION_PROMPT } from "./prompts.ts";
 import { nowIso } from "./store.ts";
@@ -290,11 +291,13 @@ function possibleMentions(
 
 export async function runBailReadiness(
   documents: CaseDocument[],
-  skipGemini = false
+  skipGemini = false,
+  draftType: DraftType | string = "bail_application"
 ): Promise<ReadinessReport> {
   if (!documents.length) {
     throw new Error("Upload at least one PDF document to this matter first.");
   }
+  const spec = resolveFilingType(draftType);
   const docIds = documents.map((d) => d.doc_id);
   const stamp = nowIso();
 
@@ -341,7 +344,7 @@ export async function runBailReadiness(
   const fields: MissingFieldEntry[] = [];
   const questions: string[] = [];
 
-  for (const field of BAIL_FIELDS) {
+  for (const field of spec.fields) {
     const allSources: MissingFieldSource[] = [];
     for (const d of documents) {
       for (const [key, f] of Object.entries(d.facts)) {
@@ -431,8 +434,8 @@ export async function runBailReadiness(
   const readyForDraft = requiredFound === required.length && highConflicts === 0;
 
   return {
-    draft_type: "bail_application",
-    label: "Bail Application",
+    draft_type: spec.id,
+    label: spec.label,
     readiness: {
       required_total: required.length,
       required_found: requiredFound,

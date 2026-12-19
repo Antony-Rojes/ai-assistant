@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { buildBailFactorReport } from "./bailFactors.ts";
 import * as config from "./config.ts";
 import { buildEventChains } from "./deterministic.ts";
 import * as extractor from "./extractor.ts";
@@ -33,6 +34,7 @@ export async function seedSampleMatter(
     court: "Ld. Chief Judicial Magistrate, Prayagraj",
     police_station: "Civil Lines P.S.",
     sections: "Sections 379/411 IPC",
+    filing_type: "bail_application",
     status: "readiness_checked",
     owner_id: owner.id,
     assigned_to_ids: [owner.id],
@@ -42,6 +44,7 @@ export async function seedSampleMatter(
     documents: [],
     readiness: null,
     events: null,
+    bail_factors: null,
     worksheet: null,
     questions: [],
     audit_log: [],
@@ -77,6 +80,14 @@ export async function seedSampleMatter(
     owner,
     "Event chains built",
     `${matter.events.chains.length} possibility chain(s) generated from quoted passages.`
+  );
+
+  matter.bail_factors = buildBailFactorReport(matter, data.law_texts);
+  pushMatterAudit(
+    matter,
+    owner,
+    "Bail factors checked",
+    `${matter.bail_factors.counts.favorable} favorable, ${matter.bail_factors.counts.attention} to address, ${matter.bail_factors.counts.missing} missing.`
   );
 
   data.matters.push(matter);

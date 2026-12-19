@@ -1,3 +1,5 @@
+import type { DraftType } from "./filingTypes.ts";
+export type { DraftType };
 export type MemberRole = "signing_advocate" | "junior";
 
 export interface Member {
@@ -181,7 +183,7 @@ export interface Readiness {
 }
 
 export interface ReadinessReport {
-  draft_type: "bail_application";
+  draft_type: DraftType;
   label: string;
   readiness: Readiness;
   fields: MissingFieldEntry[];
@@ -226,6 +228,8 @@ export interface EventChainsReport {
 }
 
 export interface BailWorksheet {
+  draft_type: DraftType;
+  label: string;
   title: string;
   generated_at: string;
   generated_by: string;
@@ -247,6 +251,27 @@ export interface BailWorksheet {
     approved_at: string | null;
     approval_note: string | null;
   };
+}
+
+export interface BailFactorItem {
+  id: string;
+  label: string;
+  status: "favorable" | "attention" | "missing";
+  summary: string;
+  citations: Citation[];
+}
+
+export interface BailFactorReport {
+  checked_at: string;
+  doc_ids: string[];
+  disclaimer: string;
+  counts: {
+    favorable: number;
+    attention: number;
+    missing: number;
+  };
+  factors: BailFactorItem[];
+  law_references: LawCitation[];
 }
 
 export interface LawCitation {
@@ -277,6 +302,7 @@ export interface LawText {
   excerpt: string;
   imported_by: string;
   imported_at: string;
+  origin?: "builtin" | "chamber";
 }
 
 export interface AuditEntry {
@@ -296,6 +322,7 @@ export interface Matter {
   court: string;
   police_station: string;
   sections: string;
+  filing_type?: DraftType;
   status: "intake" | "readiness_checked" | "drafting" | "awaiting_approval" | "approved" | "archived";
   owner_id: string;
   assigned_to_ids: string[];
@@ -305,6 +332,7 @@ export interface Matter {
   documents: CaseDocument[];
   readiness: ReadinessReport | null;
   events: EventChainsReport | null;
+  bail_factors?: BailFactorReport | null;
   worksheet: BailWorksheet | null;
   questions: QaTurn[];
   audit_log: AuditEntry[];

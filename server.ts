@@ -3,13 +3,16 @@ import path from "node:path";
 import express from "express";
 import multer from "multer";
 import * as auth from "./server/auth.ts";
+import { buildBailFactorReport } from "./server/bailFactors.ts";
 import * as config from "./server/config.ts";
 import { buildEventChains } from "./server/deterministic.ts";
 import * as exporter from "./server/exporter.ts";
 import * as extractor from "./server/extractor.ts";
+import { FILING_TYPE_LIST, resolveFilingType } from "./server/filingTypes.ts";
 import * as qa from "./server/qa.ts";
 import { runBailReadiness } from "./server/readiness.ts";
 import { seedSampleMatter } from "./server/sampleSeed.ts";
+import { seedDefaultStatutes } from "./server/statuteSeed.ts";
 import * as store from "./server/store.ts";
 import type { CaseDocument, LawText, Matter } from "./server/types.ts";
 import { generateBailWorksheet } from "./server/worksheet.ts";
@@ -49,6 +52,7 @@ function matterSummary(m: Matter) {
     court: m.court,
     police_station: m.police_station,
     sections: m.sections,
+    filing_type: m.filing_type || m.readiness?.draft_type || "bail_application",
     status: m.status,
     owner_id: m.owner_id,
     assigned_to_ids: m.assigned_to_ids,
@@ -59,6 +63,7 @@ function matterSummary(m: Matter) {
     conflict_count: m.readiness?.contradictions.items.length ?? 0,
     high_conflict_count: highConflicts,
     worksheet_status: m.worksheet?.approval.status ?? null,
+    worksheet_label: m.worksheet?.label ?? null,
     created_at: m.created_at,
     updated_at: m.updated_at,
   };
@@ -70,6 +75,7 @@ function matterDetail(m: Matter) {
     documents: m.documents.map(docSummary),
     readiness: m.readiness,
     events: m.events,
+    bail_factors: m.bail_factors || null,
     worksheet: m.worksheet,
     questions: m.questions,
     audit_log: m.audit_log,
@@ -106,7 +112,12 @@ app.get("/api/status", (_req, res) => {
     chamber_name: data.chamber?.name || null,
     seat_limit: data.chamber?.seat_limit || config.DEFAULT_SEAT_LIMIT,
     open_matter_cap: data.chamber?.open_matter_cap || config.DEFAULT_OPEN_MATTER_CAP,
+    filing_types: FILING_TYPE_LIST,
   });
+});
+
+app.get("/api/filing-types", auth.requireAuth, (_req, res) => {
+  res.json({ filing_types: FILING_TYPE_LIST });
 });
 
 app.post("/api/setup", async (req, res) => {
@@ -158,6 +169,16 @@ app.post("/api/setup", async (req, res) => {
       "Chamber created",
       `${chamberName} initialized by signing advocate ${name}.`
     );
+
+    const statuteCount = seedDefaultStatutes(data, "Law Lens Reference Library");
+    if (statuteCount > 0) {
+      store.pushChamberAudit(
+        data,
+        advocate,
+        "Loaded default statutes",
+        `Seeded ${statuteCount} reference summaries (Constitution, CrPC, BNSS, IPC, BNS) with official source links.`
+      );
+    }
 
     if (loadSample) {
       const sample = await seedSampleMatter(data, advocate);
@@ -375,11 +396,27 @@ app.post("/api/law", auth.requireAuth, auth.requireSigningAdvocate, (req, res) =
     excerpt,
     imported_by: req.auth!.member.name,
     imported_at: store.nowIso(),
+    origin: "chamber",
   };
   data.law_texts.unshift(law);
   store.pushChamberAudit(data, req.auth!.member, "Imported law text", `${title} — ${section}`);
   store.saveStore(data);
   res.status(201).json({ law_text: law });
+});
+
+app.post("/api/law/seed-defaults", auth.requireAuth, auth.requireSigningAdvocate, (req, res) => {
+  const data = store.loadStore();
+  const added = seedDefaultStatutes(data, "Law Lens Reference Library");
+  if (added > 0) {
+    store.pushChamberAudit(
+      data,
+      req.auth!.member,
+      "Loaded default statutes",
+      `Added ${added} missing statute reference summaries.`
+    );
+    store.saveStore(data);
+  }
+  res.json({ added, law_texts: data.law_texts });
 });
 
 app.delete("/api/law/:lawId", auth.requireAuth, auth.requireSigningAdvocate, (req, res) => {
@@ -434,6 +471,7 @@ app.post("/api/matters", auth.requireAuth, (req, res) => {
     return;
   }
 
+  const spec = resolveFilingType(req.body?.filing_type);
   const matter: Matter = {
     id: store.makeId("mtr"),
     title,
@@ -441,6 +479,7 @@ app.post("/api/matters", auth.requireAuth, (req, res) => {
     court,
     police_station: policeStation,
     sections,
+    filing_type: spec.id,
     status: "intake",
     owner_id: req.auth!.member.id,
     assigned_to_ids: [req.auth!.member.id],
@@ -450,6 +489,7 @@ app.post("/api/matters", auth.requireAuth, (req, res) => {
     documents: [],
     readiness: null,
     events: null,
+    bail_factors: null,
     worksheet: null,
     questions: [],
     audit_log: [],
@@ -585,9 +625,10 @@ app.post(
         ctx.matter.sections = doc.facts.sections_of_law.value;
       }
 
-      // New evidence invalidates prior readiness, event chains, and worksheet approval
+      // New evidence invalidates prior readiness, event chains, bail factor check, and worksheet approval
       ctx.matter.readiness = null;
       ctx.matter.events = null;
+      ctx.matter.bail_factors = null;
       ctx.matter.worksheet = null;
       ctx.matter.status = "intake";
 
@@ -661,18 +702,46 @@ app.post("/api/matters/:matterId/readiness", auth.requireAuth, async (req, res) 
   const ctx = findAuthorizedMatter(req, res);
   if (!ctx) return;
   try {
-    const report = await runBailReadiness(ctx.matter.documents);
+    const spec = resolveFilingType(
+      req.body?.draft_type || ctx.matter.filing_type || "bail_application"
+    );
+    const prevType = ctx.matter.readiness?.draft_type;
+    const report = await runBailReadiness(ctx.matter.documents, false, spec.id);
+    ctx.matter.filing_type = spec.id;
     ctx.matter.readiness = report;
     ctx.matter.events = buildEventChains(
       ctx.matter.documents,
       report.contradictions.items
     );
+    ctx.matter.bail_factors = buildBailFactorReport(ctx.matter, ctx.data.law_texts);
+    if (prevType && prevType !== spec.id && ctx.matter.worksheet?.draft_type !== spec.id) {
+      ctx.matter.worksheet = null;
+    }
     if (ctx.matter.status === "intake") ctx.matter.status = "readiness_checked";
     store.pushMatterAudit(
       ctx.matter,
       req.auth!.member,
       "Readiness checked",
-      `${report.readiness.required_found}/${report.readiness.required_total} required fields found; ${report.contradictions.items.length} conflict(s); ${ctx.matter.events.chains.length} event chain(s).`
+      `${spec.label}: ${report.readiness.required_found}/${report.readiness.required_total} required fields found; ${report.contradictions.items.length} conflict(s); ${ctx.matter.events.chains.length} event chain(s).`
+    );
+    store.saveStore(ctx.data);
+    res.json({ matter: matterDetail(ctx.matter) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post("/api/matters/:matterId/bail-check", auth.requireAuth, (req, res) => {
+  const ctx = findAuthorizedMatter(req, res);
+  if (!ctx) return;
+  try {
+    const report = buildBailFactorReport(ctx.matter, ctx.data.law_texts);
+    ctx.matter.bail_factors = report;
+    store.pushMatterAudit(
+      ctx.matter,
+      req.auth!.member,
+      "Bail factors checked",
+      `${report.counts.favorable} favorable, ${report.counts.attention} to address, ${report.counts.missing} missing.`
     );
     store.saveStore(ctx.data);
     res.json({ matter: matterDetail(ctx.matter) });
@@ -707,24 +776,26 @@ app.post("/api/matters/:matterId/worksheet", auth.requireAuth, async (req, res) 
   if (!ctx) return;
   if (!ctx.matter.readiness) {
     res.status(409).json({
-      error: "Run the Readiness Gate on this matter before opening the bail worksheet.",
+      error: "Run the Readiness Gate on this matter before opening the filing worksheet.",
     });
     return;
   }
   try {
     const instructions = String(req.body?.instructions || "").slice(0, 1500);
+    const requestedType = req.body?.draft_type || ctx.matter.readiness.draft_type;
     const worksheet = await generateBailWorksheet(
       ctx.matter,
       instructions,
-      req.auth!.member.name
+      req.auth!.member.name,
+      requestedType
     );
     ctx.matter.worksheet = worksheet;
     ctx.matter.status = "drafting";
     store.pushMatterAudit(
       ctx.matter,
       req.auth!.member,
-      "Bail worksheet drafted",
-      `${worksheet.sentences.length} sentences (${worksheet.source}; ${worksheet.validation.fabrications_left} fabrications left).`
+      "Worksheet drafted",
+      `${worksheet.label}: ${worksheet.sentences.length} sentences (${worksheet.source}; ${worksheet.validation.fabrications_left} fabrications left).`
     );
     store.saveStore(ctx.data);
     res.json({ matter: matterDetail(ctx.matter) });
@@ -876,9 +947,15 @@ app.get(
     }
     try {
       const buf = await exporter.exportWorksheetDocx(ctx.matter);
-      store.pushMatterAudit(ctx.matter, req.auth!.member, "Exported DOCX", "Downloaded approved bail worksheet (.docx).");
+      const labelSlug = (ctx.matter.worksheet.draft_type || "bail_application").replace(/_/g, "_");
+      store.pushMatterAudit(
+        ctx.matter,
+        req.auth!.member,
+        "Exported DOCX",
+        `Downloaded approved ${ctx.matter.worksheet.label || "worksheet"} (.docx).`
+      );
       store.saveStore(ctx.data);
-      const safeTitle = store.secureFilename(`${ctx.matter.title}_bail_worksheet.docx`);
+      const safeTitle = store.secureFilename(`${ctx.matter.title}_${labelSlug}.docx`);
       res
         .status(200)
         .setHeader(
@@ -907,9 +984,15 @@ app.get(
     }
     try {
       const buf = await exporter.exportWorksheetPdf(ctx.matter);
-      store.pushMatterAudit(ctx.matter, req.auth!.member, "Exported PDF", "Downloaded approved bail worksheet (.pdf).");
+      const labelSlug = (ctx.matter.worksheet.draft_type || "bail_application").replace(/_/g, "_");
+      store.pushMatterAudit(
+        ctx.matter,
+        req.auth!.member,
+        "Exported PDF",
+        `Downloaded approved ${ctx.matter.worksheet.label || "worksheet"} (.pdf).`
+      );
       store.saveStore(ctx.data);
-      const safeTitle = store.secureFilename(`${ctx.matter.title}_bail_worksheet.pdf`);
+      const safeTitle = store.secureFilename(`${ctx.matter.title}_${labelSlug}.pdf`);
       res
         .status(200)
         .setHeader("Content-Type", "application/pdf")

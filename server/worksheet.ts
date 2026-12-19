@@ -1,4 +1,5 @@
 import * as config from "./config.ts";
+import { resolveFilingType, type DraftType, type FilingTypeSpec } from "./filingTypes.ts";
 import * as geminiClient from "./geminiClient.ts";
 import { buildDraftPrompt } from "./prompts.ts";
 import { makeId, nowIso } from "./store.ts";
@@ -14,24 +15,7 @@ import type {
 } from "./types.ts";
 import * as validator from "./validator.ts";
 
-const BAIL_SECTIONS: Array<[string, string]> = [
-  ["header", "Court and case details"],
-  ["parties", "Parties"],
-  ["facts", "Facts from the file"],
-  ["grounds", "Grounds for bail"],
-  ["prayer", "Prayer"],
-  ["verification", "Verification"],
-];
-
-const TEMPLATES: Record<string, string[]> = {
-  prayer: [
-    "It is therefore most respectfully prayed that the Ld. Court may be pleased to grant bail to the accused person(s) on such terms and conditions as the Ld. Court may deem fit and proper.",
-    "The accused person(s) undertake to abide by every condition that may be imposed by the Ld. Court.",
-  ],
-  verification: [
-    "The contents of this application are true to the best of the knowledge and belief of the applicant(s), and nothing material has been concealed.",
-  ],
-};
+// Filing-specific sections and standard clauses are supplied by filingTypes.ts
 
 function allChunks(documents: CaseDocument[]): Chunk[] {
   return documents.flatMap((d) => d.chunks);
@@ -61,10 +45,11 @@ function passagesBlock(chunks: Chunk[]): string {
 
 function buildFallbackSections(
   documents: CaseDocument[],
-  readiness: ReadinessReport
+  readiness: ReadinessReport,
+  spec: FilingTypeSpec
 ): Record<string, Sentence[]> {
   const sections: Record<string, Sentence[]> = {};
-  for (const [sid] of BAIL_SECTIONS) sections[sid] = [];
+  for (const [sid] of spec.sections) sections[sid] = [];
 
   for (const d of documents) {
     for (const [key, f] of Object.entries(d.facts)) {
@@ -113,7 +98,8 @@ function buildFallbackSections(
     }
   }
 
-  for (const [sid, lines] of Object.entries(TEMPLATES)) {
+  for (const [sid, lines] of Object.entries(spec.templates)) {
+    if (!sections[sid]) sections[sid] = [];
     for (const t of lines) {
       sections[sid].push({ text: t, type: "template", citations: [] });
     }
@@ -121,7 +107,7 @@ function buildFallbackSections(
   return sections;
 }
 
-function normaliseSections(raw: Record<string, any>): DraftSection[] {
+function normaliseSections(raw: Record<string, any>, spec: FilingTypeSpec): DraftSection[] {
   const rawSections = raw?.sections ?? raw ?? {};
   const map: Record<string, Sentence[]> = {};
   if (Array.isArray(rawSections)) {
@@ -135,7 +121,7 @@ function normaliseSections(raw: Record<string, any>): DraftSection[] {
       if (Array.isArray(v)) map[k] = v;
     }
   }
-  return BAIL_SECTIONS.map(([id, heading]) => ({
+  return spec.sections.map(([id, heading]) => ({
     id,
     heading,
     sentences: Array.isArray(map[id]) ? map[id] : [],
@@ -145,7 +131,8 @@ function normaliseSections(raw: Record<string, any>): DraftSection[] {
 export async function generateBailWorksheet(
   matter: Matter,
   instructions: string,
-  generatedByName: string
+  generatedByName: string,
+  requestedType?: DraftType | string
 ): Promise<BailWorksheet> {
   if (!matter.readiness) {
     throw new Error("Readiness gate must be run before opening the bail worksheet.");
@@ -155,6 +142,7 @@ export async function generateBailWorksheet(
   }
 
   const readiness = matter.readiness;
+  const spec = resolveFilingType(requestedType || readiness.draft_type || matter.filing_type || "bail_application");
   const chunks = allChunks(matter.documents);
   const notes: string[] = [];
   let source: "gemini" | "backup_template" = "backup_template";
@@ -163,8 +151,8 @@ export async function generateBailWorksheet(
   const hasKey = Boolean(process.env.GEMINI_API_KEY || config.GEMINI_API_KEY);
   if (hasKey) {
     const prompt = buildDraftPrompt({
-      label: "Bail Application",
-      sections: BAIL_SECTIONS.map(([id, h]) => `- ${id}: ${h}`).join("\n"),
+      label: spec.label,
+      sections: spec.sections.map(([id, h]) => `- ${id}: ${h}`).join("\n"),
       missing:
         readiness.fields
           .filter((f) => f.status !== "found")
@@ -184,7 +172,7 @@ export async function generateBailWorksheet(
 
     try {
       const generated = await geminiClient.generateJson(prompt);
-      const normalised = normaliseSections(generated);
+      const normalised = normaliseSections(generated, spec);
       if (normalised.some((s) => s.sentences.length > 0)) {
         rawSections = normalised;
         source = "gemini";
@@ -196,12 +184,12 @@ export async function generateBailWorksheet(
       notes.push(`Used verified-fact worksheet builder (${msg.slice(0, 140)}).`);
     }
   } else {
-    notes.push("Built directly from quote-verified extracted facts and bail template clauses.");
+    notes.push(`Built directly from quote-verified extracted facts and standard ${spec.label.toLowerCase()} clauses.`);
   }
 
   if (!rawSections) {
-    const fb = buildFallbackSections(matter.documents, readiness);
-    rawSections = BAIL_SECTIONS.map(([id, heading]) => ({
+    const fb = buildFallbackSections(matter.documents, readiness, spec);
+    rawSections = spec.sections.map(([id, heading]) => ({
       id,
       heading,
       sentences: fb[id],
@@ -235,7 +223,9 @@ export async function generateBailWorksheet(
   }
 
   return {
-    title: `Bail Application — ${matter.title}`,
+    draft_type: spec.id,
+    label: spec.label,
+    title: `${spec.label} — ${matter.title}`,
     generated_at: nowIso(),
     generated_by: generatedByName,
     doc_ids: matter.documents.map((d) => d.doc_id),
@@ -243,7 +233,7 @@ export async function generateBailWorksheet(
     instructions,
     retrieval_mode: source === "gemini" ? "gemini + validator" : "verified facts + validator",
     notes,
-    sections: BAIL_SECTIONS.map(([id, heading]) => ({ id, heading })),
+    sections: spec.sections.map(([id, heading]) => ({ id, heading })),
     sentences,
     removed,
     validation: stats,

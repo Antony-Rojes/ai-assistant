@@ -29,8 +29,16 @@
     openMatters: 0,
     openMatterCap: 25,
     activeMatter: null,
-    view: "files", // files | readiness | events | worksheet | questions | audit | law | chamber
+    view: "files", // files | readiness | factors | events | worksheet | questions | audit | law | chamber
+    filingTypes: [
+      { id: "bail_application", label: "Bail Application", shortLabel: "Bail", description: "Regular bail application." },
+      { id: "anticipatory_bail", label: "Anticipatory Bail", shortLabel: "Ant. Bail", description: "Pre-arrest bail application." },
+      { id: "legal_notice", label: "Legal Notice", shortLabel: "Notice", description: "Formal legal notice." },
+      { id: "affidavit", label: "Affidavit", shortLabel: "Affidavit", description: "Sworn factual affidavit." },
+      { id: "appeal", label: "Criminal Appeal", shortLabel: "Appeal", description: "Appeal memorandum." },
+    ],
     lawTexts: [],
+    lawFilter: "",
     chamberMembers: [],
     chamberSeatsUsed: 0,
     chamberSeatLimit: 5,
@@ -44,6 +52,7 @@
   const ICONS = {
     files: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6"],
     readiness: ["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
+    factors: ["M12 2 2 7l10 5 10-5-10-5z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
     events: ["M3 12h4l3-7 4 14 3-7h4"],
     worksheet: ["M4 6h16M4 12h16M4 18h10"],
     questions: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
@@ -51,6 +60,11 @@
     law: ["M4 19.5V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14.5", "M8 7h8M8 11h6"],
     chamber: ["M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8", "M23 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
   };
+
+  function filingLabel(typeId) {
+    const found = state.filingTypes.find(function (t) { return t.id === typeId; });
+    return found ? found.label : "Bail Application";
+  }
 
   function isAdvocate() {
     return state.member && state.member.role === "signing_advocate";
@@ -107,6 +121,9 @@
       state.chamber = status.chamber_name ? { name: status.chamber_name } : null;
       state.openMatterCap = status.open_matter_cap || 25;
       state.chamberSeatLimit = status.seat_limit || 5;
+      if (Array.isArray(status.filing_types) && status.filing_types.length) {
+        state.filingTypes = status.filing_types;
+      }
       renderAuthGate(state.setupRequired ? "setup" : "login");
     } catch (err) {
       toast(err.message, "error");
@@ -143,8 +160,8 @@
           el("div", { className: "auth-principle-desc", text: "Required bail fields and date conflicts are checked before any draft opens." }),
         ]),
         el("div", null, [
-          el("div", { className: "auth-principle-title", text: "Chamber sign-off" }),
-          el("div", { className: "auth-principle-desc", text: "Juniors prepare; signing advocates approve before DOCX or PDF export." }),
+          el("div", { className: "auth-principle-title", text: "Multi-filing desk" }),
+          el("div", { className: "auth-principle-desc", text: "Bail, anticipatory bail, legal notices, affidavits, and criminal appeals." }),
         ]),
       ]),
     ]);
@@ -414,6 +431,7 @@
       court: matter.court,
       police_station: matter.police_station,
       sections: matter.sections,
+      filing_type: matter.filing_type || (matter.readiness && matter.readiness.draft_type) || "bail_application",
       status: matter.status,
       owner_id: matter.owner_id,
       assigned_to_ids: matter.assigned_to_ids,
@@ -424,6 +442,7 @@
       conflict_count: matter.readiness ? matter.readiness.contradictions.items.length : 0,
       high_conflict_count: matter.high_conflict_count || 0,
       worksheet_status: matter.worksheet ? matter.worksheet.approval.status : null,
+      worksheet_label: matter.worksheet ? matter.worksheet.label : null,
       updated_at: matter.updated_at,
     };
     if (idx === -1) state.matters.unshift(summary);
@@ -434,6 +453,9 @@
 
   function openNewMatterModal() {
     const titleIn = el("input", { type: "text", id: "nmTitle", required: true, placeholder: "State vs. Accused Name" });
+    const typeSel = el("select", { id: "nmType" }, state.filingTypes.map(function (ft) {
+      return el("option", { value: ft.id, text: ft.label });
+    }));
     const caseIn = el("input", { type: "text", id: "nmCase", placeholder: "FIR 214/2024" });
     const courtIn = el("input", { type: "text", id: "nmCourt", placeholder: "Sessions Court, District" });
     const psIn = el("input", { type: "text", id: "nmPs", placeholder: "Police Station" });
@@ -452,6 +474,7 @@
             method: "POST",
             body: {
               title: titleIn.value.trim(),
+              filing_type: typeSel.value,
               case_number: caseIn.value.trim(),
               court: courtIn.value.trim(),
               police_station: psIn.value.trim(),
@@ -472,6 +495,7 @@
     }, [
       errBox,
       el("div", { className: "field" }, [el("label", { for: "nmTitle", text: "Matter title" }), titleIn]),
+      el("div", { className: "field" }, [el("label", { for: "nmType", text: "Filing type" }), typeSel]),
       el("div", { className: "form-grid-2" }, [
         el("div", { className: "field" }, [el("label", { for: "nmCase", text: "FIR / Case number" }), caseIn]),
         el("div", { className: "field" }, [el("label", { for: "nmSec", text: "Sections" }), secIn]),
@@ -673,8 +697,9 @@
       const items = [
         { id: "files", label: "Files & Facts", meta: String(m.documents.length) },
         { id: "readiness", label: "Readiness", meta: m.readiness ? m.readiness.readiness.required_found + "/" + m.readiness.readiness.required_total : "—" },
+        { id: "factors", label: "Bail Factors", meta: m.bail_factors ? m.bail_factors.counts.favorable + "/" + m.bail_factors.factors.length : "—" },
         { id: "events", label: "Events", meta: m.events ? String(m.events.chains.length) : "—" },
-        { id: "worksheet", label: "Bail Worksheet", meta: m.readiness ? (m.worksheet ? humanStatus(m.worksheet.approval.status) === "Approved" ? "Approved" : "Open" : "Ready") : "Locked" },
+        { id: "worksheet", label: "Worksheet", meta: m.readiness ? (m.worksheet ? humanStatus(m.worksheet.approval.status) === "Approved" ? "Approved" : "Open" : "Ready") : "Locked" },
         { id: "questions", label: "Questions", meta: m.questions.length ? String(m.questions.length) : "" },
         { id: "audit", label: "Audit Log", meta: String(m.audit_log.length) },
       ];
@@ -732,9 +757,26 @@
     const ws = clear(document.getElementById("workspace"));
 
     if (state.view === "law") {
-      titleEl.textContent = "Law Library";
-      metaEl.textContent = "Imported statutory excerpts only — no unverified law is invented.";
+      titleEl.textContent = "Statute Library";
+      metaEl.textContent = state.lawTexts.length + " reference excerpts & chamber-imported statutes.";
       if (isAdvocate()) {
+        actionsEl.appendChild(
+          el("button", {
+            type: "button",
+            className: "btn btn-outline btn-sm",
+            text: "Load default statutes",
+            onClick: async function () {
+              try {
+                const res = await apiFetch("/api/law/seed-defaults", { method: "POST" });
+                await refreshChamberData();
+                render();
+                toast(res.added ? "Added " + res.added + " default statute summaries." : "All default statutes are already loaded.", "ok");
+              } catch (err) {
+                toast(err.message, "error");
+              }
+            },
+          })
+        );
         actionsEl.appendChild(el("button", { type: "button", className: "btn btn-primary btn-sm", text: "Import law text", onClick: openImportLawModal }));
       }
       renderLawView(ws);
@@ -789,10 +831,21 @@
           className: "btn btn-primary btn-sm",
           text: m.readiness ? "Re-run readiness gate" : "Run readiness gate",
           disabled: !m.documents.length,
-          onClick: function () { runReadiness(m.id); },
+          onClick: function () { runReadiness(m.id, m.filing_type || (m.readiness && m.readiness.draft_type)); },
         })
       );
       renderReadinessView(ws, m);
+    } else if (state.view === "factors") {
+      actionsEl.appendChild(
+        el("button", {
+          type: "button",
+          className: "btn btn-primary btn-sm",
+          text: m.bail_factors ? "Re-check bail factors" : "Run bail factor check",
+          disabled: !m.documents.length,
+          onClick: function () { runBailFactors(m.id); },
+        })
+      );
+      renderBailFactorsView(ws, m);
     } else if (state.view === "events") {
       actionsEl.appendChild(
         el("button", {
@@ -810,7 +863,7 @@
           el("button", {
             type: "button",
             className: "btn btn-outline btn-sm",
-            text: m.worksheet ? "Regenerate draft" : "Draft bail worksheet",
+            text: m.worksheet ? "Regenerate draft" : "Draft " + filingLabel(m.readiness.draft_type || m.filing_type),
             onClick: function () { generateWorksheet(m.id, ""); },
           })
         );
@@ -852,14 +905,29 @@
     if (uploaded > 0 || state.activeMatter) render();
   }
 
-  async function runReadiness(matterId) {
-    toast("Running bail readiness gate...");
+  async function runReadiness(matterId, draftType) {
+    toast("Running readiness gate...");
     try {
-      const res = await apiFetch("/api/matters/" + encodeURIComponent(matterId) + "/readiness", { method: "POST" });
+      const res = await apiFetch("/api/matters/" + encodeURIComponent(matterId) + "/readiness", {
+        method: "POST",
+        body: draftType ? { draft_type: draftType } : {},
+      });
       applyMatterUpdate(res.matter);
       state.view = "readiness";
       render();
-      toast("Readiness gate complete.", "ok");
+      toast("Readiness gate complete for " + res.matter.readiness.label + ".", "ok");
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function runBailFactors(matterId) {
+    try {
+      const res = await apiFetch("/api/matters/" + encodeURIComponent(matterId) + "/bail-check", { method: "POST" });
+      applyMatterUpdate(res.matter);
+      state.view = "factors";
+      render();
+      toast("Bail factor check updated.", "ok");
     } catch (err) {
       toast(err.message, "error");
     }
@@ -877,7 +945,7 @@
   }
 
   async function generateWorksheet(matterId, instructions) {
-    toast("Drafting cited bail worksheet...");
+    toast("Drafting cited worksheet...");
     try {
       const res = await apiFetch("/api/matters/" + encodeURIComponent(matterId) + "/worksheet", {
         method: "POST",
@@ -886,7 +954,7 @@
       applyMatterUpdate(res.matter);
       state.editingSentenceId = null;
       render();
-      toast("Bail worksheet drafted.", "ok");
+      toast((res.matter.worksheet.label || "Worksheet") + " drafted.", "ok");
     } catch (err) {
       toast(err.message, "error");
     }
@@ -1085,12 +1153,39 @@
       return;
     }
 
+    const activeType = (m.readiness && m.readiness.draft_type) || m.filing_type || "bail_application";
+    const typeSelect = el("select", {
+      className: "filing-select",
+      "aria-label": "Filing type",
+      onChange: function () {
+        runReadiness(m.id, typeSelect.value);
+      },
+    }, state.filingTypes.map(function (ft) {
+      return el("option", { value: ft.id, selected: ft.id === activeType, text: ft.label });
+    }));
+    const activeSpec = state.filingTypes.find(function (ft) { return ft.id === activeType; });
+    ws.appendChild(
+      el("div", { className: "filing-bar" }, [
+        el("div", { className: "filing-bar-left" }, [
+          el("span", { style: { fontSize: "12.5px", fontWeight: "600", color: "var(--ink-secondary)" }, text: "Filing type:" }),
+          typeSelect,
+          el("span", { className: "inline-note", text: activeSpec ? activeSpec.description : "" }),
+        ]),
+        el("button", {
+          type: "button",
+          className: "btn btn-outline btn-sm",
+          text: "Check " + (activeSpec ? activeSpec.shortLabel : "filing"),
+          onClick: function () { runReadiness(m.id, typeSelect.value); },
+        }),
+      ])
+    );
+
     if (!m.readiness) {
       ws.appendChild(
         el("div", { className: "empty-state" }, [
           el("h3", { text: "Readiness gate not run" }),
-          el("p", { text: "Before drafting the bail worksheet, Law Lens checks court, FIR number, sections, accused, custody status, and previous bail — plus any date or fact contradictions." }),
-          el("button", { type: "button", className: "btn btn-primary", text: "Run readiness gate", onClick: function () { runReadiness(m.id); } }),
+          el("p", { text: "Choose a filing type above (Bail, Anticipatory Bail, Legal Notice, Affidavit, or Appeal) and run the readiness gate to check required fields and contradictions before drafting." }),
+          el("button", { type: "button", className: "btn btn-primary", text: "Run readiness gate", onClick: function () { runReadiness(m.id, typeSelect.value); } }),
         ])
       );
       return;
@@ -1256,6 +1351,118 @@
     }
   }
 
+  // ---------- View: File-Grounded Bail Factors ----------
+
+  function renderBailFactorsView(ws, m) {
+    if (!m.documents.length) {
+      ws.appendChild(
+        el("div", { className: "empty-state" }, [
+          el("h3", { text: "Upload case files first" }),
+          el("p", { text: "The bail factor check reviews only the uploaded PDFs in this matter and never guesses missing details." }),
+        ])
+      );
+      return;
+    }
+
+    if (!m.bail_factors) {
+      ws.appendChild(
+        el("div", { className: "empty-state" }, [
+          el("h3", { text: "Bail factor check not run yet" }),
+          el("p", { text: "Review custody dates, conflicts, prior bail mentions, antecedents, recovery notes, and matching statute references — all strictly cited to this file." }),
+          el("button", { type: "button", className: "btn btn-primary", text: "Run bail factor check", onClick: function () { runBailFactors(m.id); } }),
+        ])
+      );
+      return;
+    }
+
+    const rep = m.bail_factors;
+    ws.appendChild(
+      el("div", { className: "notice-strip" }, [
+        el("span", { text: rep.disclaimer }),
+      ])
+    );
+
+    ws.appendChild(
+      el("div", { className: "metrics-row" }, [
+        el("div", { className: "metric-cell" }, [
+          el("div", { className: "metric-label", text: "Favorable in file" }),
+          el("div", { className: "metric-value state-ok", text: String(rep.counts.favorable) }),
+          el("div", { className: "metric-note", text: "Quoted support found" }),
+        ]),
+        el("div", { className: "metric-cell" }, [
+          el("div", { className: "metric-label", text: "To address at hearing" }),
+          el("div", { className: "metric-value state-danger", text: String(rep.counts.attention) }),
+          el("div", { className: "metric-note", text: "Conflicts or risk mentions" }),
+        ]),
+        el("div", { className: "metric-cell" }, [
+          el("div", { className: "metric-label", text: "Missing from file" }),
+          el("div", { className: "metric-value state-warn", text: String(rep.counts.missing) }),
+          el("div", { className: "metric-note", text: "Confirm with client" }),
+        ]),
+        el("div", { className: "metric-cell" }, [
+          el("div", { className: "metric-label", text: "Statute references" }),
+          el("div", { className: "metric-value", text: String((rep.law_references || []).length) }),
+          el("div", { className: "metric-note", text: "From chamber library" }),
+        ]),
+      ])
+    );
+
+    const fPanel = el("section", { className: "panel" }, [
+      el("div", { className: "panel-head" }, [
+        el("div", null, [
+          el("h2", { className: "panel-title", text: "Cited bail factor checklist" }),
+          el("p", { className: "panel-sub", text: "Checked " + fmtDate(rep.checked_at) + " · Click any passage ID to verify the original quote." }),
+        ]),
+      ]),
+    ]);
+    const fBody = el("div", { className: "panel-body tight" });
+    rep.factors.forEach(function (item) {
+      const cls = item.status === "favorable" ? "state-ok" : item.status === "attention" ? "state-danger" : "state-warn";
+      const label = item.status === "favorable" ? "Favorable" : item.status === "attention" ? "Address" : "Missing";
+      const citeRow = el("div", { className: "factor-cites" });
+      (item.citations || []).forEach(function (c) {
+        citeRow.appendChild(makeCiteButton(m.id, c.chunk_id, c.quote, c.chunk_id));
+      });
+      fBody.appendChild(
+        el("div", { className: "factor-row" }, [
+          el("div", { className: "factor-status " + cls, text: label }),
+          el("div", null, [
+            el("div", { className: "factor-title", text: item.label }),
+            el("p", { className: "factor-summary", text: item.summary }),
+            item.citations && item.citations.length ? citeRow : null,
+          ]),
+        ])
+      );
+    });
+    fPanel.appendChild(fBody);
+    ws.appendChild(fPanel);
+
+    if (rep.law_references && rep.law_references.length) {
+      const lPanel = el("section", { className: "panel" }, [
+        el("div", { className: "panel-head" }, [
+          el("div", null, [
+            el("h2", { className: "panel-title", text: "Relevant statute references" }),
+            el("p", { className: "panel-sub", text: "Drawn solely from your chamber's Statute Library. Verify verbatim text at the official link." }),
+          ]),
+        ]),
+      ]);
+      rep.law_references.forEach(function (lc) {
+        lPanel.appendChild(
+          el("div", { className: "law-card" }, [
+            el("div", { className: "law-card-head" }, [
+              el("strong", { text: lc.title + " — " + lc.section }),
+              isSafeHttpUrl(lc.source_url)
+                ? el("a", { href: lc.source_url, target: "_blank", rel: "noopener noreferrer", style: { fontSize: "12px", fontWeight: "600" }, text: "Official source" })
+                : null,
+            ]),
+            el("p", { className: "law-card-excerpt", text: lc.excerpt }),
+          ])
+        );
+      });
+      ws.appendChild(lPanel);
+    }
+  }
+
   // ---------- View: Event Possibilities ----------
 
   function renderEventsView(ws, m) {
@@ -1351,11 +1558,12 @@
 
     if (!m.worksheet) {
       const focusIn = el("input", { type: "text", id: "wsFocus", placeholder: "Optional focus (e.g. emphasize clean antecedents and arrest-date conflict)" });
+      const activeLabel = filingLabel(m.readiness.draft_type || m.filing_type);
       ws.appendChild(
         el("section", { className: "panel" }, [
           el("div", { className: "panel-head" }, [
             el("div", null, [
-              el("h2", { className: "panel-title", text: "Bail worksheet ready" }),
+              el("h2", { className: "panel-title", text: activeLabel + " worksheet ready" }),
               el("p", { className: "panel-sub", text: "Every sentence will be labeled Fact, Standard wording, or Missing. Facts must carry verified citations." }),
             ]),
           ]),
@@ -1365,7 +1573,7 @@
               el("button", {
                 type: "button",
                 className: "btn btn-primary",
-                text: "Draft bail worksheet",
+                text: "Draft " + activeLabel,
                 onClick: function () { generateWorksheet(m.id, focusIn.value.trim()); },
               }),
             ]),
@@ -1427,6 +1635,7 @@
       }
     }
 
+    const fileSlug = w.draft_type || "bail_application";
     const docxBtn = el("button", {
       type: "button",
       className: "btn btn-outline btn-sm",
@@ -1435,7 +1644,7 @@
       onClick: function () {
         downloadAuthFile(
           "/api/matters/" + encodeURIComponent(m.id) + "/worksheet/export/docx",
-          m.title.replace(/[^a-z0-9]+/gi, "_") + "_bail_worksheet.docx"
+          m.title.replace(/[^a-z0-9]+/gi, "_") + "_" + fileSlug + ".docx"
         ).catch(function (err) { toast(err.message, "error"); });
       },
     });
@@ -1447,7 +1656,7 @@
       onClick: function () {
         downloadAuthFile(
           "/api/matters/" + encodeURIComponent(m.id) + "/worksheet/export/pdf",
-          m.title.replace(/[^a-z0-9]+/gi, "_") + "_bail_worksheet.pdf"
+          m.title.replace(/[^a-z0-9]+/gi, "_") + "_" + fileSlug + ".pdf"
         ).catch(function (err) { toast(err.message, "error"); });
       },
     });
@@ -1796,30 +2005,84 @@
     });
   }
 
-  // ---------- View: Law Library ----------
+  // ---------- View: Statute Library ----------
 
   function renderLawView(ws) {
     if (!state.lawTexts.length) {
       ws.appendChild(
         el("div", { className: "empty-state" }, [
-          el("h3", { text: "No law texts imported yet" }),
-          el("p", { text: "Import only statutory excerpts the chamber is permitted to store. The Question Box will cite these excerpts with section numbers and source links." }),
+          el("h3", { text: "No statute texts loaded yet" }),
+          el("p", { text: "Load the default Constitution / CrPC / BNSS / IPC / BNS reference summaries or import excerpts your chamber is permitted to store." }),
           isAdvocate()
-            ? el("button", { type: "button", className: "btn btn-primary", text: "Import first excerpt", onClick: openImportLawModal })
+            ? el("div", { style: { display: "flex", gap: "8px", justifyContent: "center" } }, [
+                el("button", {
+                  type: "button",
+                  className: "btn btn-outline",
+                  text: "Load default statutes",
+                  onClick: async function () {
+                    try {
+                      const res = await apiFetch("/api/law/seed-defaults", { method: "POST" });
+                      await refreshChamberData();
+                      render();
+                      toast("Loaded " + res.added + " default statute summaries.", "ok");
+                    } catch (err) {
+                      toast(err.message, "error");
+                    }
+                  },
+                }),
+                el("button", { type: "button", className: "btn btn-primary", text: "Import excerpt", onClick: openImportLawModal }),
+              ])
             : el("div", { className: "inline-note", text: "Ask your signing advocate to import statutes." }),
         ])
       );
       return;
     }
 
+    const searchIn = el("input", {
+      type: "search",
+      className: "law-search",
+      placeholder: "Filter by act, section, or keyword (e.g. 437, BNSS, Article 21)...",
+      onInput: function (ev) {
+        state.lawFilter = ev.target.value.toLowerCase();
+        renderLawCards(panel);
+      },
+    });
+    searchIn.value = state.lawFilter;
+
+    const toolbar = el("div", { className: "law-toolbar" }, [
+      searchIn,
+      el("span", { className: "inline-note", text: "Reference summaries point to official India Code links. Always verify verbatim statutory text before filing." }),
+    ]);
+    ws.appendChild(toolbar);
+
     const panel = el("section", { className: "panel" });
-    state.lawTexts.forEach(function (l) {
+    renderLawCards(panel);
+    ws.appendChild(panel);
+  }
+
+  function renderLawCards(panel) {
+    clear(panel);
+    const q = state.lawFilter || "";
+    const filtered = state.lawTexts.filter(function (l) {
+      if (!q) return true;
+      return (
+        String(l.title || "").toLowerCase().includes(q) ||
+        String(l.section || "").toLowerCase().includes(q) ||
+        String(l.excerpt || "").toLowerCase().includes(q)
+      );
+    });
+    if (!filtered.length) {
+      panel.appendChild(el("div", { className: "panel-body inline-note", text: "No matching statute entries." }));
+      return;
+    }
+    filtered.forEach(function (l) {
+      const originLabel = l.origin === "builtin" ? "Built-in reference" : "Chamber imported";
       panel.appendChild(
         el("div", { className: "law-card" }, [
           el("div", { className: "law-card-head" }, [
             el("div", null, [
               el("strong", { text: l.title + " — " + l.section }),
-              el("div", { className: "inline-note mono", text: "Imported by " + l.imported_by + " · " + fmtDate(l.imported_at) }),
+              el("div", { className: "inline-note mono", text: originLabel + " · " + l.imported_by + " · " + fmtDate(l.imported_at) }),
             ]),
             isAdvocate()
               ? el("button", {
@@ -1846,7 +2109,6 @@
         ])
       );
     });
-    ws.appendChild(panel);
   }
 
   // ---------- View: Chamber Controls ----------
