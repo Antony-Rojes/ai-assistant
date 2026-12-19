@@ -1,0 +1,8 @@
+{
+  "name": "Agentic Legal Assistant",
+  "description": "Zero-fabrication citation-grounded legal document analysis, contradiction detection, courtroom pleading drafting, and Q&A powered by Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
