@@ -71,23 +71,6 @@ Return JSON only, in this shape:
 DOCUMENTS:
 `;
 
-export const RERANK_PROMPT = `You are ranking passages from Indian legal case documents by how useful they are for a query.
-
-Score EVERY passage from 0 to 10:
-- 10: the passage directly states the fact or answer the query asks for
-- 5: related background that helps
-- 0: unrelated
-
-RULES
-- Judge only from the passage text. Never use outside knowledge.
-- Do not write any new text. Only return scores.
-- Use the chunk IDs exactly as given.
-
-Return JSON only, in this shape:
-{"scores": [{"chunk_id": "...", "score": 0}]}
-
-`;
-
 export function buildDraftPrompt(params: {
   label: string;
   sections: string;

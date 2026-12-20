@@ -16,31 +16,6 @@ import type {
 
 const MAX_PROMPT_CHARS = 400_000;
 
-interface FieldSpec {
-  id: string;
-  label: string;
-  pattern: RegExp;
-  importance: "required" | "recommended";
-  hints: string[];
-}
-
-// Launch focus: bail application readiness gate only.
-export const BAIL_FIELDS: FieldSpec[] = [
-  { id: "court", label: "Court", pattern: /^court/, importance: "required", hints: ["court", "magistrate", "judge"] },
-  { id: "fir_number", label: "FIR / Case number", pattern: /^(case|fir|crime)_?(no|num)/, importance: "required", hints: ["fir no", "f.i.r", "case no"] },
-  { id: "sections_of_law", label: "Sections of law", pattern: /section/, importance: "required", hints: ["u/s", "section", "sections"] },
-  { id: "accused_names", label: "Accused", pattern: /^accused(_\d+)?_name$/, importance: "required", hints: ["accused"] },
-  { id: "custody_status", label: "Custody / arrest status", pattern: /arrest|custody|surrender|remand/, importance: "required", hints: ["arrest", "arrested", "custody", "remand", "surrender"] },
-  { id: "previous_bail", label: "Previous bail", pattern: /(previous|prior|earlier)_bail|bail_order/, importance: "required", hints: ["previous bail", "earlier bail", "rejected"] },
-  { id: "police_station", label: "Police station", pattern: /police_station/, importance: "recommended", hints: ["p.s.", "police station"] },
-  { id: "district", label: "District", pattern: /^district/, importance: "recommended", hints: ["district"] },
-  { id: "complainant", label: "Complainant", pattern: /complainant|informant/, importance: "recommended", hints: ["complainant", "informant"] },
-  { id: "accused_addresses", label: "Accused address", pattern: /^accused(_\d+)?_address/, importance: "recommended", hints: ["resident", "residing", "address"] },
-  { id: "date_of_incident", label: "Date of incident", pattern: /(incident|occurrence|offence)_date|date_of_(incident|occurrence|offence)/, importance: "recommended", hints: ["incident", "occurrence"] },
-  { id: "date_of_fir", label: "Date of FIR", pattern: /fir_date|date_of_fir/, importance: "recommended", hints: ["date of fir", "lodged", "registered"] },
-  { id: "advocate", label: "Advocate for accused", pattern: /advocate|counsel/, importance: "recommended", hints: ["advocate", "counsel"] },
-];
-
 const SINGLE_VALUED = new Set([
   "court", "district", "police_station", "case_number", "case_no", "fir_number", "fir_no",
   "sections_of_law", "complainant_name", "date_of_incident", "date_of_fir", "date_of_arrest",

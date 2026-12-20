@@ -1,13 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Environment variables (never commit real secrets)
 .env
-venv/
-__pycache__/
-*.pyc
+.env.*
+!.env.example
+
+# Runtime chamber data (generated locally)
 data/cache/
 data/uploads/
-data/archive/
-data/models/*.joblib
-server.log
-.pytest_cache/
+
+# Logs & OS files
+*.log
 .DS_Store
-eval/results/*
-!eval/results/.gitkeep
+Thumbs.db
+
+# Editor / temporary chat attachments
+.vscode/
+.idea/
+public/assets/aistudio/
